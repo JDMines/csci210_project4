@@ -1,3 +1,5 @@
+// server.c - Joshua Dreesman
+// Message server that reads sendmsg requests from serverFIFO and passes each one to the target user's FIFO.
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,26 +31,22 @@ int main() {
 	dummyfd = open("serverFIFO",O_WRONLY);
 
 	while (1) {
-		// TODO:
-		// read requests from serverFIFO
-
-
-
-
-
+		// read the next request from serverFIFO, every request is one whole message struct
+		// the dummy writer opened above makes this wait when no rsh is sending anything
+		if (read(server, &req, sizeof(struct message)) != sizeof(struct message)) continue;
 
 		printf("Received a request from %s to send the message %s to %s.\n",req.source,req.msg,req.target);
 
-		// TODO:
-		// open target FIFO and write the whole message struct to the target FIFO
-		// close target FIFO after writing the message
-
-
-
-
-
-
-
+		// the target user's FIFO has the same name as the user
+		// open waits here until that user's rsh has the FIFO open for reading
+		target = open(req.target, O_WRONLY);
+		if (target < 0) {
+			// there is no FIFO with that name, so there is nowhere to send the message
+			perror(req.target);
+			continue;
+		}
+		write(target, &req, sizeof(struct message));
+		close(target);
 	}
 	close(server);
 	close(dummyfd);

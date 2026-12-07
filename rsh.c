@@ -1,3 +1,6 @@
+// rsh.c - Joshua Dreesman
+// Restricted shell with a sendmsg command that sends a message to another user through the server.
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <spawn.h>
@@ -27,32 +30,47 @@ void terminate(int sig) {
 }
 
 void sendmsg (char *user, char *target, char *msg) {
-	// TODO:
-	// Send a request to the server to send the message (msg) to the target user (target)
-	// by creating the message structure and writing it to server's FIFO
+	// put the three strings into a message struct and write the whole struct to the server's FIFO
+	// the server reads it there and passes it on to the target user
+	struct message req;
+	int server;
 
+	// zero the struct first so each field still ends in '\0' when strncpy has to cut a long string
+	memset(&req, 0, sizeof(struct message));
+	strncpy(req.source, user, sizeof(req.source) - 1);
+	strncpy(req.target, target, sizeof(req.target) - 1);
+	strncpy(req.msg, msg, sizeof(req.msg) - 1);
 
-
-
-
-
-
-
+	server = open("serverFIFO", O_WRONLY);
+	if (server < 0) {
+		perror("serverFIFO");
+		return;
+	}
+	write(server, &req, sizeof(struct message));
+	close(server);
 }
 
 void* messageListener(void *arg) {
-	// TODO:
-	// Read user's own FIFO in an infinite loop for incoming messages
-	// The logic is similar to a server listening to requests
-	// print the incoming message to the standard output in the
-	// following format
-	// Incoming message from [source]: [message]
-	// put an end of line at the end of the message
+	// runs in its own thread and prints every message that shows up in this user's FIFO
+	struct message incoming;
+	int fifo;
 
+	// the FIFO is opened for reading and writing so this process also counts as a writer,
+	// which is the same job dummyfd does in the server
+	// with no writer left, read would return 0 right away every time the server closes its end
+	fifo = open(uName, O_RDWR);
+	if (fifo < 0) {
+		// this user has no FIFO, so no messages can come in
+		perror(uName);
+		pthread_exit((void*)0);
+	}
 
+	while (1) {
+		// the server always writes one whole message struct, anything else is skipped
+		if (read(fifo, &incoming, sizeof(struct message)) != sizeof(struct message)) continue;
 
-
-
+		printf("Incoming message from %s: %s\n", incoming.source, incoming.msg);
+	}
 
 	pthread_exit((void*)0);
 }
@@ -83,12 +101,9 @@ int main(int argc, char **argv) {
 
     strcpy(uName,argv[1]);
 
-    // TODO:
-    // create the message listener thread
-
-
-
-
+    // start the listener thread so incoming messages get printed while this loop waits for commands
+    pthread_t listener;
+    pthread_create(&listener, NULL, messageListener, NULL);
 
     while (1) {
 
@@ -111,28 +126,32 @@ int main(int argc, char **argv) {
 	}
 
 	if (strcmp(cmd,"sendmsg")==0) {
-		// TODO: Create the target user and
-		// the message string and call the sendmsg function
+		// the first word after sendmsg is the target user
+		char *target = strtok(NULL, " ");
+		if (target == NULL) {
+			printf("sendmsg: you have to specify target user\n");
+			continue;
+		}
 
-		// NOTE: The message itself can contain spaces
-		// If the user types: "sendmsg user1 hello there"
-		// target should be "user1" 
-		// and the message should be "hello there"
+		// everything after the target is the message
+		char *word = strtok(NULL, " ");
+		if (word == NULL) {
+			printf("sendmsg: you have to enter a message\n");
+			continue;
+		}
 
-		// if no argument is specified, you should print the following
-		// printf("sendmsg: you have to specify target user\n");
-		// if no message is specified, you should print the followingA
- 		// printf("sendmsg: you have to enter a message\n");
+		// strtok split the message into words, so put them back together with one space between them
+		// msg is as big as line, so the words can never run past the end of it
+		char msg[256];
+		strcpy(msg, word);
+		word = strtok(NULL, " ");
+		while (word != NULL) {
+			strcat(msg, " ");
+			strcat(msg, word);
+			word = strtok(NULL, " ");
+		}
 
-
-
-
-
-
-
-
-
-
+		sendmsg(uName, target, msg);
 		continue;
 	}
 
